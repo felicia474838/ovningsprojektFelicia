@@ -1,0 +1,209 @@
+/*
+* Name: övningsprojekt
+* Author: Felicia Gunnarsson
+* Date: 2025-10-9 
+* Description: This project uses a DS3231 real-time clock module to measure time 
+* and displays it on a 1306 OLED display. 
+* It also measures temperature and maps that value to the angle of a 9g servo motor. 
+* The display can switch between an analog clock, a digital clock, and the temperature using a push button. 
+* Furthermore, a fan is activated when the temperature exceeds 24°C.
+*/
+
+// Include Libraries
+#include <RTClib.h>
+#include <Wire.h>
+#include "U8glib.h"
+#include <Servo.h>
+
+// Init constants
+
+Servo servo;
+const int BUTTON_PIN = 7; 
+
+
+// Init global variables
+int displayMode = 0; 
+int lastButtonState;    
+int currentButtonState; 
+int relay = 4;
+
+
+
+
+// Construct objects
+RTC_DS3231 rtc;
+U8GLIB_SSD1306_128X64 u8g(U8G_I2C_OPT_NO_ACK);
+
+void setup() {
+  // init communication
+  Serial.begin(9600);
+  Wire.begin();
+
+  // Init Hardware
+  rtc.begin();
+
+  // Settings
+  rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+
+  pinMode(relay, OUTPUT);
+
+  u8g.setFont(u8g_font_6x10);
+
+  servo.attach(9);
+  servo.write(0);
+
+  pinMode(BUTTON_PIN, INPUT_PULLUP); 
+  
+  currentButtonState = digitalRead(BUTTON_PIN);     
+
+}
+
+void loop() {
+
+  oledWrite( getTime() ); 
+  servoWrite( getTemp() ); 
+  start_fan(getTemp());
+  handleButton();
+
+  Serial.println(getTime());
+
+  Serial.println(getTemp());
+
+  getTime();
+
+  delay(200);
+}
+
+
+/*
+*This function reads time from an ds3231 module and package the time as a String
+*Parameters: Void
+*Returns: time in hh:mm:ss as String
+*/
+String getTime() {
+  DateTime now = rtc.now();
+  return String(now.hour()) + ":" + String(now.minute()) + ":" + String(now.second());
+}
+
+/*
+* This function takes temprature from ds3231 and returns as a float
+*Parameters: Void
+*Returns: temprature as float
+*/
+float getTemp() {
+float temp = rtc.getTemperature();
+return temp;
+}
+
+/*
+* This function displays an anolog clock, a digital clock, or temperature, based on how many times the user has pressed the button. 
+*Parameters: - text: String to write to display
+*Returns: void
+*/
+
+void oledWrite(String timeStr) {
+  DateTime now = rtc.now();
+
+  int sec = now.second();
+  int minute = now.minute();
+  int hour = now.hour();
+
+  // display center
+  int xcenter = 64;
+  int ycenter = 32;
+
+  // line length
+  int second_length = 25;
+  int minute_length = 18;
+  int hour_length = 11;
+
+  // angle radian
+  float sec_angle = (2 * 3.1415926 / 60) * sec;
+  float min_angle = (2 * 3.1415926 / 60) * minute;
+  float hour_angle = (2 * 3.1415926 / 60) * hour;
+
+  // line end 
+  int sec_x = xcenter + second_length * sin(sec_angle);
+  int sec_y = ycenter - second_length * cos(sec_angle);
+  int min_x = xcenter + minute_length * sin(min_angle);
+  int min_y = ycenter - minute_length * cos(min_angle);
+  int hour_x = xcenter + hour_length * sin(hour_angle);
+  int hour_y = ycenter - hour_length * cos(hour_angle);
+
+  // draw everything
+
+  u8g.firstPage();
+  do {
+    
+
+if (displayMode == 0) {
+  //analog clock
+  u8g.setFont(u8g_font_6x10);
+  u8g.drawLine(xcenter, ycenter, min_x, min_y);
+  u8g.drawLine(xcenter, ycenter, sec_x, sec_y);
+  u8g.drawLine(xcenter, ycenter, hour_x, hour_y);
+  u8g.drawCircle(64, 32, 29);
+}
+else if (displayMode == 1) {
+  //digital clock
+  u8g.setFont(u8g_font_courB18);
+  u8g.drawStr(10, 40, timeStr.c_str());
+}
+else if (displayMode == 2) {
+  //temperature display
+  u8g.setFont(u8g_font_courB18);
+  String tempStr = String(getTemp(), 1) + " C";
+  u8g.drawStr(25, 40, tempStr.c_str());
+  u8g.setFont(u8g_font_6x10);
+  u8g.drawStr(10, 60, "Current Temperature");
+}
+
+
+
+  } while (u8g.nextPage());
+}
+
+
+
+
+
+/*
+* takes a temprature value and maps it to corresppnding degree on a servo
+*Parameters: - value: temprature
+*Returns: void
+*/
+void servoWrite(float value) {
+int angle = map(value, 20, 30, 0, 180);
+servo.write(angle);
+}
+
+
+
+/*
+* keeps track of button presses
+*Parameters: none
+*Returns: void
+*/
+void handleButton() {
+  lastButtonState = currentButtonState;             // store previous state
+  currentButtonState = digitalRead(BUTTON_PIN);     // read current state
+
+  if (lastButtonState == HIGH && currentButtonState == LOW) {
+    displayMode = (displayMode + 1) % 3; // Cycle through 0,1,2
+
+  }
+}
+
+
+/*
+* takes a temperature value and starts fan if value is over 24
+*Parameters: - temp: temprature
+*Returns: void
+*/
+void start_fan(float temp){
+  if (temp>24){
+    digitalWrite(relay, LOW);
+  } else{
+    digitalWrite(relay, HIGH);
+  }
+}
